@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { parsePdf } from '@/lib/pdf';
+import { extractDeadlines } from '@/lib/extract';
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
+
+export async function POST(request: NextRequest) {
+  try {
+    const formData = await request.formData();
+    const file = formData.get('file') as File | null;
+
+    if (!file) {
+      return NextResponse.json(
+        { error: 'No file uploaded. Please attach a PDF file.' },
+        { status: 400 }
+      );
+    }
+
+    // Validate file type
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      return NextResponse.json(
+        { error: 'Invalid file type. Please upload a PDF file.' },
+        { status: 400 }
+      );
+    }
+
+    // Validate file size
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        { error: `File too large. Maximum size is ${MAX_FILE_SIZE / 1024 / 1024}MB.` },
+        { status: 413 }
+      );
+    }
+
+    // Read file into buffer
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    // Parse PDF
+    const pdfResult = await parsePdf(buffer, file.type);
+
+    if (!pdfResult.success) {
+      return NextResponse.json(
+        { error: pdfResult.error },
+        { status: 400 }
+      );
+    }
+
+    // Extract deadlines from PDF text
+    const result = await extractDeadlines(pdfResult.text);
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('Extract PDF API error:', error);
+    return NextResponse.json(
+      { error: 'Internal server error while processing PDF.' },
+      { status: 500 }
+    );
+  }
+}

@@ -45,6 +45,37 @@ export default function HomePage() {
     }
   }, [syllabusText]);
 
+  const handlePdfUpload = useCallback(async (file: File | undefined) => {
+    if (!file) return;
+
+    setState('loading');
+    setError('');
+    setResult(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch('/api/extract-pdf', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Server error (${res.status})`);
+      }
+
+      const data: ExtractionResponse = await res.json();
+      setResult(data);
+      setSelectedRows(new Set(data.items.map((_, i) => i)));
+      setState('success');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to process PDF');
+      setState('error');
+    }
+  }, []);
+
   const handleDeleteRow = useCallback((index: number) => {
     if (!result) return;
     setResult({
@@ -116,9 +147,22 @@ export default function HomePage() {
             aria-label="Syllabus text input"
           />
 
-          {/* PDF Upload placeholder */}
-          <div className="mt-4 p-4 border-2 border-dashed rounded-lg text-center text-gray-400">
-            <p className="text-sm">📄 PDF upload coming soon</p>
+          {/* PDF Upload */}
+          <div className="mt-4">
+            <label className="block">
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) => handlePdfUpload(e.target.files?.[0])}
+                className="hidden"
+              />
+              <div className="p-4 border-2 border-dashed rounded-lg text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50/50 transition-colors">
+                <p className="text-sm text-gray-600">
+                  📄 <span className="font-medium">Upload a PDF</span> or drag & drop
+                </p>
+                <p className="text-xs text-gray-400 mt-1">Max 5MB, text-based PDFs only</p>
+              </div>
+            </label>
           </div>
 
           <div className="mt-4 flex flex-col sm:flex-row items-start sm:items-center gap-3">
