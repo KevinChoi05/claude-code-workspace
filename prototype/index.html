@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SyllaSync — Syllabus → Google Calendar</title>
+<style>
+  :root{
+    --bg:#0f1220; --panel:#171a2b; --panel-2:#1f2338; --line:#2a2f4a;
+    --txt:#e8ebf7; --muted:#9aa3c7; --brand:#6c8cff; --brand-2:#8b5cf6;
+    --ok:#22c55e; --warn:#f59e0b;
+    --quiz:#f59e0b; --hw:#3b82f6; --exam:#ef4444; --project:#a855f7; --reading:#64748b; --lecture:#14b8a6;
+    --shadow:0 10px 40px rgba(0,0,0,.35);
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Helvetica,Arial,sans-serif;
+    background:radial-gradient(1200px 600px at 80% -10%,rgba(108,140,255,.18),transparent),
+               radial-gradient(900px 500px at 0% 0%,rgba(139,92,246,.14),transparent),
+               var(--bg);
+    color:var(--txt); min-height:100vh; line-height:1.5;
+  }
+  .wrap{max-width:980px;margin:0 auto;padding:28px 20px 80px}
+  header.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}
+  .logo{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;letter-spacing:.2px}
+  .logo .mark{
+    width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--brand),var(--brand-2));box-shadow:var(--shadow);font-size:20px
+  }
+  .pill{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:6px 11px;border-radius:999px;background:var(--panel)}
+  .pill .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:middle}
+
+  /* stepper */
+  .steps{display:flex;gap:8px;margin:0 0 22px;flex-wrap:wrap}
+  .step{flex:1;min-width:120px;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);
+        border-radius:12px;background:var(--panel);color:var(--muted);font-size:13px;font-weight:600}
+  .step .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--panel-2);color:var(--muted);font-size:12px}
+  .step.active{color:var(--txt);border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+  .step.active .n{background:var(--brand);color:white}
+  .step.done .n{background:var(--ok);color:#06210f}
+  .step.done{color:var(--txt)}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .screen{display:none;animation:fade .35s ease}
+  .screen.show{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  h1{font-size:30px;margin:.2em 0 .1em}
+  .sub{color:var(--muted);margin:0 0 22px}
+
+  /* dropzone */
+  .drop{padding:46px 22px;text-align:center;border:2px dashed var(--line);border-radius:14px;margin:18px;
+        transition:.2s;cursor:pointer;background:var(--panel-2)}
+  .drop:hover{border-color:var(--brand);background:#22273f}
+  .drop .ico{font-size:46px}
+  .drop h3{margin:10px 0 4px}
+  .drop p{color:var(--muted);margin:0}
+  .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;padding:0 18px 22px}
+
+  button{font:inherit;cursor:pointer;border:none;border-radius:11px;padding:11px 18px;font-weight:700}
+  .btn{background:linear-gradient(135deg,var(--brand),var(--brand-2));color:white;box-shadow:var(--shadow)}
+  .btn:hover{filter:brightness(1.07)}
+  .btn.ghost{background:var(--panel-2);color:var(--txt);border:1px solid var(--line);box-shadow:none}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+
+  /* processing */
+  .proc{padding:34px 26px}
+  .proc .file{display:flex;align-items:center;gap:12px;background:var(--panel-2);border:1px solid var(--line);
+              padding:12px 14px;border-radius:12px;margin-bottom:20px}
+  .proc .file .ico{font-size:26px}
+  .tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+  .tasks li{display:flex;align-items:center;gap:12px;color:var(--muted);font-weight:600;transition:.2s}
+  .tasks li.active{color:var(--txt)}
+  .tasks li.done{color:var(--txt)}
+  .tasks .tick{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;flex:none}
+  .tasks li.done .tick{background:var(--ok);border-color:var(--ok);color:#06210f}
+  .tasks li.active .tick{border-color:var(--brand)}
+  .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--brand);border-top-color:transparent;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* review */
+  .hd{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:20px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .hd h2{margin:0;font-size:20px}
+  .hd .meta{color:var(--muted);font-size:13px;margin-top:4px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid var(--line)}
+  .lg{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .sw{width:11px;height:11px;border-radius:3px;display:inline-block}
+
+  .items{padding:8px 10px}
+  .item{display:flex;align-items:center;gap:14px;padding:13px 12px;border-radius:12px}
+  .item+.item{border-top:1px solid var(--line)}
+  .item:hover{background:var(--panel-2)}
+  .item .chk{width:20px;height:20px;flex:none;accent-color:var(--brand)}
+  .item .bar{width:5px;align-self:stretch;border-radius:4px;flex:none}
+  .item .body{flex:1;min-width:0}
+  .item .title{font-weight:700;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .badge{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;color:#0a0d18;text-transform:uppercase;letter-spacing:.4px}
+  .src{color:var(--muted);font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .when{text-align:right;font-size:13px;flex:none;min-width:140px}
+  .when .d{font-weight:700}
+  .when .t{color:var(--muted)}
+  .conf{font-size:11px;color:var(--muted);margin-top:2px}
+  .conf .b{display:inline-block;width:36px;height:5px;border-radius:3px;background:var(--line);vertical-align:middle;overflow:hidden;margin-left:4px}
+  .conf .b i{display:block;height:100%;background:var(--ok)}
+
+  .syncbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 22px;border-top:1px solid var(--line);flex-wrap:wrap}
+  .opts{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px;align-items:center}
+  select,.opts label{font:inherit}
+  select{background:var(--panel-2);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+
+  /* calendar mini */
+  .calwrap{padding:18px 22px}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+  .cal .dow{font-size:11px;color:var(--muted);text-align:center;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+  .day{min-height:62px;border:1px solid var(--line);border-radius:9px;padding:5px;background:var(--panel-2);font-size:11px}
+  .day .num{color:var(--muted);font-weight:700}
+  .day.empty{background:transparent;border:none}
+  .ev{margin-top:3px;font-size:10px;font-weight:700;color:#0a0d18;border-radius:5px;padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* success */
+  .done-screen{padding:44px 26px;text-align:center}
+  .done-screen .big{width:84px;height:84px;border-radius:50%;background:rgba(34,197,94,.15);display:grid;place-items:center;margin:0 auto 16px;font-size:42px}
+  .done-screen h2{margin:6px 0}
+  .done-screen p{color:var(--muted);max-width:520px;margin:6px auto 0}
+  .summary{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:22px 0}
+  .chip{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:96px}
+  .chip .num{font-size:24px;font-weight:800}
+  .chip .lbl{font-size:12px;color:var(--muted)}
+
+  .note{font-size:12px;color:var(--muted);text-align:center;margin-top:26px}
+  .note code{background:var(--panel-2);padding:2px 6px;border-radius:6px;border:1px solid var(--line)}
+  .demo-tag{position:fixed;bottom:14px;right:14px;background:var(--warn);color:#1a1300;font-size:11px;font-weight:800;
+            padding:6px 11px;border-radius:999px;box-shadow:var(--shadow);letter-spacing:.3px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="logo"><span class="mark">📅</span> SyllaSync</div>
+    <span class="pill"><span class="dot"></span>Google Calendar connected</span>
+  </header>
+
+  <div class="steps">
+    <div class="step active" id="st1"><span class="n">1</span> Upload</div>
+    <div class="step" id="st2"><span class="n">2</span> AI reads it</div>
+    <div class="step" id="st3"><span class="n">3</span> Review dates</div>
+    <div class="step" id="st4"><span class="n">4</span> Synced</div>
+  </div>
+
+  <!-- SCREEN 1: UPLOAD -->
+  <section class="screen show" id="screen1">
+    <div style="padding:24px 22px 0">
+      <h1>Drop your syllabus. Get your semester on the calendar.</h1>
+      <p class="sub">SyllaSync reads your course syllabus (PDF), finds every quiz, homework, exam, and project due date, and adds them to your Google Calendar — color-coded so you always know what's due.</p>
+    </div>
+    <div class="drop" onclick="startDemo()">
+      <div class="ico">📄⬆️</div>
+      <h3>Drag &amp; drop your syllabus PDF</h3>
+      <p>or click to browse — PDF, DOCX, or paste text</p>
+    </div>
+    <div class="row">
+      <button class="btn" onclick="startDemo()">✨ Try it with a sample syllabus</button>
+      <button class="btn ghost" onclick="startDemo()">Upload my own</button>
+    </div>
+  </section>
+
+  <!-- SCREEN 2: PROCESSING -->
+  <section class="screen" id="screen2">
+    <div class="proc">
+      <div class="file">
+        <span class="ico">📕</span>
+        <div><div style="font-weight:700">CS&nbsp;201 — Data Structures · Syllabus.pdf</div>
+        <div style="color:var(--muted);font-size:12px">14 pages · 312 KB</div></div>
+      </div>
+      <ul class="tasks" id="tasks">
+        <li data-t="Extracting text from PDF"><span class="tick"></span><span class="lbl">Extracting text from PDF</span></li>
+        <li data-t="Finding dates &amp; deadlines"><span class="tick"></span><span class="lbl">Finding dates &amp; deadlines</span></li>
+        <li data-t="Classifying (quiz / homework / exam…)"><span class="tick"></span><span class="lbl">Classifying (quiz / homework / exam…)</span></li>
+        <li data-t="Resolving “Week 3”-style dates"><span class="tick"></span><span class="lbl">Resolving “Week 3”-style relative dates</span></li>
+        <li data-t="Building calendar events"><span class="tick"></span><span class="lbl">Building calendar events</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- SCREEN 3: REVIEW -->
+  <section class="screen" id="screen3">
+    <div class="card">
+      <div class="hd">
+        <div>
+          <h2>Found <span id="foundCount">12</span> dates in your syllabus</h2>
+          <div class="meta">CS 201 — Data Structures · Fall 2026 · Uncheck anything you don't want. Click a date to edit.</div>
+        </div>
+        <button class="btn ghost" onclick="goto(1)">↺ Upload another</button>
+      </div>
+      <div class="legend">
+        <span class="lg"><span class="sw" style="background:var(--quiz)"></span>Quiz</span>
+        <span class="lg"><span class="sw" style="background:var(--hw)"></span>Homework</span>
+        <span class="lg"><span class="sw" style="background:var(--exam)"></span>Exam</span>
+        <span class="lg"><span class="sw" style="background:var(--project)"></span>Project</span>
+        <span class="lg"><span class="sw" style="background:var(--reading)"></span>Reading</span>
+      </div>
+      <div class="items" id="items"></div>
+      <div class="syncbar">
+        <div class="opts">
+          <label>Calendar:
+            <select id="calSel">
+              <option>📚 New calendar: "CS 201"</option>
+              <option>My primary calendar</option>
+            </select>
+          </label>
+          <label><input type="checkbox" checked /> Remind me 1 day before</label>
+          <label><input type="checkbox" checked /> Remind 1 hour before exams</label>
+        </div>
+        <button class="btn" id="syncBtn" onclick="doSync()">Sync <span id="syncN">12</span> events to Google Calendar →</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="hd"><div><h2>Calendar preview</h2><div class="meta">How it'll look in Google Calendar — color-coded by type</div></div></div>
+      <div class="calwrap"><div class="cal" id="cal"></div></div>
+    </div>
+  </section>
+
+  <!-- SCREEN 4: DONE -->
+  <section class="screen" id="screen4">
+    <div class="card done-screen">
+      <div class="big">✅</div>
+      <h2>You're all synced!</h2>
+      <p>Your semester is now on Google Calendar in a dedicated <b>"CS 201"</b> calendar. Reminders are set, everything's color-coded, and you can hide the whole course with one toggle.</p>
+      <div class="summary">
+        <div class="chip"><div class="num" id="sQuiz">4</div><div class="lbl">Quizzes</div></div>
+        <div class="chip"><div class="num" id="sHw">4</div><div class="lbl">Homework</div></div>
+        <div class="chip"><div class="num" id="sExam">2</div><div class="lbl">Exams</div></div>
+        <div class="chip"><div class="num" id="sProj">2</div><div class="lbl">Projects</div></div>
+      </div>
+      <div class="row" style="padding:0">
+        <button class="btn" onclick="alert('In the real app this opens calendar.google.com')">Open Google Calendar</button>
+        <button class="btn ghost" onclick="goto(1)">Add another syllabus</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">⚠️ This is a <b>clickable prototype</b> — data is simulated. The real version parses your PDF with <code>pdf.js</code>, extracts dates with Claude, and writes to your real calendar via the Google Calendar API.</p>
+</div>
+<div class="demo-tag">PROTOTYPE · SIMULATED DATA</div>
+
+<script>
+  // ---- Sample extracted events (in the real app, this comes from the AI) ----
+  const EVENTS = [
+    {title:"Homework 1 — Arrays & Big-O", type:"hw",      date:"2026-09-08", time:"11:59 PM", conf:.97, src:"Week 2: HW1 due Tue 9/8 by 11:59pm on Gradescope"},
+    {title:"Quiz 1 — Complexity",          type:"quiz",    date:"2026-09-15", time:"In class", conf:.93, src:"Week 3: Quiz 1 at start of lecture"},
+    {title:"Homework 2 — Linked Lists",    type:"hw",      date:"2026-09-22", time:"11:59 PM", conf:.96, src:"Week 4: HW2 due Tue 9/22"},
+    {title:"Project — Stack-based Calc",   type:"project", date:"2026-10-02", time:"11:59 PM", conf:.91, src:"Project 1 milestone due end of Week 5"},
+    {title:"Quiz 2 — Trees",               type:"quiz",    date:"2026-10-06", time:"In class", conf:.9,  src:"Week 6: Quiz 2"},
+    {title:"Midterm Exam",                 type:"exam",    date:"2026-10-15", time:"6:00–8:00 PM", conf:.98, src:"MIDTERM: Thu Oct 15, 6pm, Room 1100"},
+    {title:"Homework 3 — Hash Tables",     type:"hw",      date:"2026-10-27", time:"11:59 PM", conf:.95, src:"Week 9: HW3 due"},
+    {title:"Quiz 3 — Graphs",              type:"quiz",    date:"2026-11-05", time:"In class", conf:.88, src:"Week 10: Quiz 3"},
+    {title:"Project — Final submission",   type:"project", date:"2026-11-17", time:"11:59 PM", conf:.92, src:"Final project due Week 12"},
+    {title:"Homework 4 — Sorting",         type:"hw",      date:"2026-11-24", time:"11:59 PM", conf:.94, src:"Week 13: HW4 due before break"},
+    {title:"Quiz 4 — Heaps",               type:"quiz",    date:"2026-12-03", time:"In class", conf:.86, src:"Week 14: Quiz 4"},
+    {title:"Final Exam",                   type:"exam",    date:"2026-12-12", time:"8:00–10:00 AM", conf:.99, src:"FINAL: Fri Dec 12, 8am (per registrar)"},
+  ];
+  const COLORS = {quiz:getCSS('--quiz'),hw:getCSS('--hw'),exam:getCSS('--exam'),project:getCSS('--project'),reading:getCSS('--reading')};
+  const LABEL  = {quiz:"Quiz",hw:"Homework",exam:"Exam",project:"Project",reading:"Reading"};
+  function getCSS(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+
+  function goto(n){
+    [1,2,3,4].forEach(i=>document.getElementById('screen'+i).classList.toggle('show',i===n));
+    for(let i=1;i<=4;i++){
+      const s=document.getElementById('st'+i);
+      s.classList.toggle('active',i===n);
+      s.classList.toggle('done',i<n);
+    }
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+
+  function startDemo(){
+    goto(2);
+    const lis=[...document.querySelectorAll('#tasks li')];
+    lis.forEach(li=>{li.className='';li.querySelector('.tick').innerHTML='';});
+    let i=0;
+    const run=()=>{
+      if(i>0){lis[i-1].className='done';lis[i-1].querySelector('.tick').innerHTML='✓';}
+      if(i<lis.length){
+        lis[i].className='active';
+        lis[i].querySelector('.tick').innerHTML='<span class="spin"></span>';
+        i++; setTimeout(run, 620);
+      } else { setTimeout(()=>{renderReview();goto(3);}, 350); }
+    };
+    run();
+  }
+
+  function fmtDate(iso){
+    const d=new Date(iso+'T12:00:00');
+    return d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  }
+
+  function renderReview(){
+    const box=document.getElementById('items'); box.innerHTML='';
+    EVENTS.forEach((e,idx)=>{
+      const row=document.createElement('div'); row.className='item';
+      row.innerHTML=`
+        <input type="checkbox" class="chk" data-i="${idx}" checked onchange="recount()" />
+        <span class="bar" style="background:${COLORS[e.type]}"></span>
+        <div class="body">
+          <div class="title">${e.title}
+            <span class="badge" style="background:${COLORS[e.type]}">${LABEL[e.type]}</span>
+          </div>
+          <div class="src">📄 ${e.src}</div>
+        </div>
+        <div class="when">
+          <div class="d">${fmtDate(e.date)}</div>
+          <div class="t">${e.time}</div>
+          <div class="conf">AI ${(e.conf*100|0)}%<span class="b"><i style="width:${(e.conf*100)|0}%"></i></span></div>
+        </div>`;
+      box.appendChild(row);
+    });
+    document.getElementById('foundCount').textContent=EVENTS.length;
+    recount(); renderCal();
+  }
+
+  function recount(){
+    const n=document.querySelectorAll('#items .chk:checked').length;
+    document.getElementById('syncN').textContent=n;
+    document.getElementById('syncBtn').disabled = n===0;
+  }
+
+  function renderCal(){
+    // show Oct 2026 as a representative busy month
+    const cal=document.getElementById('cal'); cal.innerHTML='';
+    ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d=>{
+      const h=document.createElement('div'); h.className='dow'; h.textContent=d; cal.appendChild(h);
+    });
+    const year=2026, month=9; // October (0-indexed)
+    const first=new Date(year,month,1).getDay();
+    const days=new Date(year,month+1,0).getDate();
+    for(let i=0;i<first;i++){const c=document.createElement('div');c.className='day empty';cal.appendChild(c);}
+    for(let d=1;d<=days;d++){
+      const cell=document.createElement('div'); cell.className='day';
+      cell.innerHTML=`<div class="num">${d}</div>`;
+      const iso=`2026-10-${String(d).padStart(2,'0')}`;
+      EVENTS.filter(e=>e.date===iso).forEach(e=>{
+        const ev=document.createElement('div'); ev.className='ev';
+        ev.style.background=COLORS[e.type];
+        ev.textContent=e.title.split('—')[0].trim();
+        cell.appendChild(ev);
+      });
+      cal.appendChild(cell);
+    }
+  }
+
+  function doSync(){
+    const checked=[...document.querySelectorAll('#items .chk:checked')].map(c=>EVENTS[c.dataset.i]);
+    const by=t=>checked.filter(e=>e.type===t).length;
+    document.getElementById('sQuiz').textContent=by('quiz');
+    document.getElementById('sHw').textContent=by('hw');
+    document.getElementById('sExam').textContent=by('exam');
+    document.getElementById('sProj').textContent=by('project');
+    const btn=document.getElementById('syncBtn');
+    btn.textContent='Syncing…'; btn.disabled=true;
+    setTimeout(()=>{ btn.innerHTML='Sync <span id="syncN">'+checked.length+'</span> events to Google Calendar →'; goto(4); }, 1100);
+  }
+</script>
+</body>
+</html>
