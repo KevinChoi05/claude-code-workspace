@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { ExtractionResponse, DeadlineItem } from '@/types';
+import { ExtractionResponse, DeadlineItem, ItemType } from '@/types';
 
 type ExtractState = 'idle' | 'loading' | 'success' | 'error';
 
@@ -11,6 +11,7 @@ export default function HomePage() {
   const [result, setResult] = useState<ExtractionResponse | null>(null);
   const [error, setError] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
+  const [dragActive, setDragActive] = useState(false);
 
   const handleExtract = useCallback(async () => {
     if (!syllabusText.trim()) {
@@ -37,7 +38,7 @@ export default function HomePage() {
 
       const data: ExtractionResponse = await res.json();
       setResult(data);
-      setSelectedRows(new Set(data.items.map((_, i) => i))); // select all by default
+      setSelectedRows(new Set(data.items.map((_, i) => i)));
       setState('success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -75,6 +76,26 @@ export default function HomePage() {
       setState('error');
     }
   }, []);
+
+  const handleDrag = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true);
+    } else if (e.type === 'dragleave') {
+      setDragActive(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    const files = e.dataTransfer?.files;
+    if (files?.[0]) {
+      handlePdfUpload(files[0]);
+    }
+  }, [handlePdfUpload]);
 
   const handleDeleteRow = useCallback((index: number) => {
     if (!result) return;
@@ -117,14 +138,22 @@ export default function HomePage() {
     }
   }, [result, selectedRows]);
 
+  const handleReset = useCallback(() => {
+    setState('idle');
+    setResult(null);
+    setError('');
+    setSyllabusText('');
+    setSelectedRows(new Set());
+  }, []);
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
       {/* Header */}
       <header className="border-b bg-white/80 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-gray-900">
+          <button onClick={handleReset} className="text-2xl font-bold text-gray-900 hover:opacity-80 transition-opacity">
             <span className="text-blue-600">Course</span>Pilot
-          </h1>
+          </button>
           <span className="text-sm text-gray-500 hidden sm:block">
             Turn any syllabus into a calendar — in seconds
           </span>
@@ -132,48 +161,96 @@ export default function HomePage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-8">
+        {/* Hero section — only show when idle */}
+        {state === 'idle' && !result && (
+          <section className="text-center mb-10">
+            <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-3">
+              Never miss a deadline again
+            </h2>
+            <p className="text-lg text-gray-600 max-w-2xl mx-auto">
+              Paste your course syllabus or upload a PDF. We&apos;ll extract every deadline
+              and sync them to your Google Calendar — color-coded, with reminders.
+            </p>
+          </section>
+        )}
+
         {/* Input Section */}
         <section className="bg-white rounded-xl shadow-sm border p-6 mb-8">
-          <h2 className="text-lg font-semibold mb-1">Paste your syllabus</h2>
-          <p className="text-sm text-gray-500 mb-4">
-            Copy-paste syllabus text below and we&apos;ll extract every deadline.
-          </p>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-lg font-semibold">{result ? 'New Extraction' : 'Paste your syllabus'}</h3>
+              {!result && (
+                <p className="text-sm text-gray-500 mt-0.5">
+                  Copy-paste syllabus text below, or upload a PDF file
+                </p>
+              )}
+            </div>
+            {result && (
+              <button
+                onClick={handleReset}
+                className="text-sm text-blue-600 hover:text-blue-800 transition-colors"
+              >
+                ← Start over
+              </button>
+            )}
+          </div>
 
+          <label htmlFor="syllabus-input" className="sr-only">Syllabus text input</label>
           <textarea
+            id="syllabus-input"
             value={syllabusText}
             onChange={(e) => setSyllabusText(e.target.value)}
-            placeholder="Paste your course syllabus text here...&#10;&#10;Example:&#10;CS 101 - Introduction to Computer Science&#10;Fall 2026&#10;&#10;Assignment 1: Variables & Data Types — Due September 15&#10;Quiz 1: Chapters 1-3 — September 22 (in-class)&#10;Midterm Exam — October 28&#10;..."
-            className="w-full h-64 p-4 border rounded-lg text-sm font-mono resize-y focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            placeholder={`Paste your course syllabus text here...\n\nExample:\nCS 101 - Introduction to Computer Science\nFall 2026\n\nAssignment 1: Variables & Data Types — Due September 15\nQuiz 1: Chapters 1-3 — September 22 (in-class)\nMidterm Exam — October 28\n...`}
+            className="w-full h-56 p-4 border rounded-lg text-sm font-mono resize-y focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
             aria-label="Syllabus text input"
           />
 
-          {/* PDF Upload */}
+          {/* PDF Upload with drag & drop */}
           <div className="mt-4">
-            <label className="block">
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={(e) => handlePdfUpload(e.target.files?.[0])}
-                className="hidden"
-              />
-              <div className="p-4 border-2 border-dashed rounded-lg text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50/50 transition-colors">
+            <div
+              onDragEnter={handleDrag}
+              onDragLeave={handleDrag}
+              onDragOver={handleDrag}
+              onDrop={handleDrop}
+              className={`p-4 border-2 border-dashed rounded-lg text-center transition-colors ${
+                dragActive
+                  ? 'border-blue-500 bg-blue-50'
+                  : 'border-gray-300 hover:border-blue-400 hover:bg-blue-50/50'
+              }`}
+              role="button"
+              tabIndex={0}
+              aria-label="Upload PDF"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  document.getElementById('pdf-file-input')?.click();
+                }
+              }}
+            >
+              <label htmlFor="pdf-file-input" className="cursor-pointer">
                 <p className="text-sm text-gray-600">
                   📄 <span className="font-medium">Upload a PDF</span> or drag & drop
                 </p>
-                <p className="text-xs text-gray-400 mt-1">Max 5MB, text-based PDFs only</p>
-              </div>
-            </label>
+                <p className="text-xs text-gray-400 mt-1">Max 5MB, text-based PDFs only (scanned docs not supported)</p>
+                <input
+                  id="pdf-file-input"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => handlePdfUpload(e.target.files?.[0])}
+                  className="hidden"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="mt-4 flex flex-col sm:flex-row items-start sm:items-center gap-3">
             <button
               onClick={handleExtract}
               disabled={state === 'loading'}
-              className="px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
             >
               {state === 'loading' ? (
                 <span className="flex items-center gap-2">
-                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
@@ -184,84 +261,91 @@ export default function HomePage() {
               )}
             </button>
 
-            <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
-                Paste syllabus text then click Extract
-              </span>
+            <span className="text-xs text-gray-500">
+              Works with or without an API key
+            </span>
           </div>
 
           {/* Error state */}
-          {state === 'error' && (
+          {state === 'error' && error && (
             <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm" role="alert">
-              ⚠️ {error}
+              <strong className="font-medium">Error:</strong> {error}
             </div>
           )}
         </section>
 
         {/* Results Section */}
         {state === 'loading' && (
-          <section className="bg-white rounded-xl shadow-sm border p-12 text-center">
-            <div className="animate-pulse space-y-4">
-              <div className="h-6 bg-gray-200 rounded w-1/3 mx-auto" />
-              <div className="h-32 bg-gray-100 rounded" />
+          <section className="bg-white rounded-xl shadow-sm border p-12 text-center" aria-label="Loading">
+            <div className="animate-pulse space-y-4 max-w-md mx-auto">
+              <div className="h-6 bg-gray-200 rounded w-2/3 mx-auto" />
+              <div className="h-4 bg-gray-100 rounded w-1/2 mx-auto" />
+              <div className="mt-6 space-y-3">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-10 bg-gray-100 rounded" />
+                ))}
+              </div>
             </div>
+            <p className="text-gray-500 mt-4">Parsing your syllabus...</p>
           </section>
         )}
 
         {result && result.items.length > 0 && (
-          <section className="bg-white rounded-xl shadow-sm border">
+          <section className="bg-white rounded-xl shadow-sm border" aria-label="Extracted deadlines">
             {/* Results Header */}
             <div className="p-6 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold">{result.course}</h2>
+                <h2 className="text-lg font-semibold text-gray-900">{result.course}</h2>
                 <p className="text-sm text-gray-500">
-                  {result.items.length} deadline{result.items.length !== 1 ? 's' : ''} found —{' '}
-                  {selectedRows.size} selected for sync
+                  {result.items.length} deadline{result.items.length !== 1 ? 's' : ''} found
+                  {selectedRows.size > 0 && (
+                    <span className="ml-1">— <span className="text-blue-600 font-medium">{selectedRows.size} selected</span></span>
+                  )}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <button
                   onClick={toggleSelectAll}
-                  className="text-sm px-3 py-1.5 border rounded-lg hover:bg-gray-50 transition-colors"
+                  className="text-sm px-3 py-1.5 border rounded-lg hover:bg-gray-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {selectedRows.size === result.items.length ? 'Deselect All' : 'Select All'}
                 </button>
                 <button
                   disabled={selectedRows.size === 0}
-                  className="text-sm px-4 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="text-sm px-4 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+                  title="Google Calendar sync coming in a future update"
                 >
-                  Sync to Google Calendar
+                  📅 Sync to Calendar
                 </button>
               </div>
             </div>
 
             {/* Results Table */}
             <div className="overflow-x-auto">
-              <table className="w-full text-sm" role="table">
+              <table className="w-full text-sm" role="table" aria-label="Extracted deadlines">
                 <thead>
-                  <tr className="bg-gray-50 text-left">
+                  <tr className="bg-gray-50 text-left border-b">
                     <th className="p-3 w-10">
                       <input
                         type="checkbox"
-                        checked={selectedRows.size === result.items.length}
+                        checked={result.items.length > 0 && selectedRows.size === result.items.length}
                         onChange={toggleSelectAll}
-                        className="rounded"
+                        className="rounded accent-blue-600"
                         aria-label="Select all rows"
                       />
                     </th>
-                    <th className="p-3 font-medium text-gray-700">Course</th>
                     <th className="p-3 font-medium text-gray-700">Title</th>
                     <th className="p-3 font-medium text-gray-700">Type</th>
                     <th className="p-3 font-medium text-gray-700">Due Date</th>
-                    <th className="p-3 font-medium text-gray-700">Notes</th>
-                    <th className="p-3 w-10"></th>
+                    <th className="p-3 font-medium text-gray-700 hidden md:table-cell">Notes</th>
+                    <th className="p-3 w-10"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {result.items.map((item, index) => (
                     <ResultRow
-                      key={index}
+                      key={`${item.title}-${index}`}
                       item={item}
-                      course={result.course}
                       index={index}
                       selected={selectedRows.has(index)}
                       onToggleSelect={() => toggleSelectRow(index)}
@@ -272,13 +356,21 @@ export default function HomePage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Footer hint */}
+            <div className="p-4 border-t text-xs text-gray-400 text-center">
+              Click any cell to edit • Click ✕ to delete • Calendar sync available after sign-in
+            </div>
           </section>
         )}
 
         {result && result.items.length === 0 && (
-          <section className="bg-white rounded-xl shadow-sm border p-12 text-center">
-            <p className="text-gray-500">No deadlines could be extracted from the provided text.</p>
-            <p className="text-sm text-gray-400 mt-2">Try pasting more syllabus content or check the format.</p>
+          <section className="bg-white rounded-xl shadow-sm border p-12 text-center" role="status">
+            <p className="text-3xl mb-3">📋</p>
+            <p className="text-gray-700 font-medium">No deadlines found</p>
+            <p className="text-sm text-gray-500 mt-2">
+              The text didn&apos;t contain recognizable deadlines. Try pasting more syllabus content.
+            </p>
           </section>
         )}
       </main>
@@ -286,7 +378,7 @@ export default function HomePage() {
       {/* Footer */}
       <footer className="border-t mt-12">
         <div className="max-w-5xl mx-auto px-4 py-6 text-center text-sm text-gray-400">
-          CoursePilot — Never miss a deadline again.
+          <p>CoursePilot — Built for students, by students.</p>
         </div>
       </footer>
     </div>
@@ -295,9 +387,19 @@ export default function HomePage() {
 
 // ---- Row Component ----
 
+const TYPE_OPTIONS: ItemType[] = ['assignment', 'exam', 'quiz', 'project', 'reading', 'other'];
+
+const BADGE_COLORS: Record<ItemType, string> = {
+  assignment: 'bg-blue-100 text-blue-800',
+  exam: 'bg-red-100 text-red-800',
+  quiz: 'bg-yellow-100 text-yellow-800',
+  project: 'bg-green-100 text-green-800',
+  reading: 'bg-orange-100 text-orange-800',
+  other: 'bg-purple-100 text-purple-800',
+};
+
 interface ResultRowProps {
   item: DeadlineItem;
-  course: string;
   index: number;
   selected: boolean;
   onToggleSelect: () => void;
@@ -305,51 +407,58 @@ interface ResultRowProps {
   onEdit: (field: keyof DeadlineItem, value: string) => void;
 }
 
-function ResultRow({ item, course, index, selected, onToggleSelect, onDelete, onEdit }: ResultRowProps) {
+function ResultRow({ item, index, selected, onToggleSelect, onDelete, onEdit }: ResultRowProps) {
   const [editing, setEditing] = useState<keyof DeadlineItem | null>(null);
 
-  const badgeColor: Record<string, string> = {
-    assignment: 'bg-blue-100 text-blue-800',
-    exam: 'bg-red-100 text-red-800',
-    quiz: 'bg-yellow-100 text-yellow-800',
-    project: 'bg-green-100 text-green-800',
-    reading: 'bg-orange-100 text-orange-800',
-    other: 'bg-purple-100 text-purple-800',
+  const formatDate = (dateStr: string) => {
+    if (dateStr === 'unknown') return null;
+    try {
+      return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    } catch {
+      return dateStr;
+    }
   };
 
-  const typeOptions = ['assignment', 'exam', 'quiz', 'project', 'reading', 'other'];
-
   return (
-    <tr className={`border-t hover:bg-gray-50 transition-colors ${selected ? 'bg-blue-50/50' : ''}`}>
+    <tr
+      className={`border-t transition-colors ${selected ? 'bg-blue-50/50' : 'hover:bg-gray-50'}`}
+      role="row"
+    >
       <td className="p-3">
         <input
           type="checkbox"
           checked={selected}
           onChange={onToggleSelect}
-          className="rounded"
-          aria-label={`Select row ${index + 1}`}
+          className="rounded accent-blue-600"
+          aria-label={`Select "${item.title}"`}
         />
       </td>
-      <td className="p-3 text-gray-600 max-w-[120px] truncate" title={course}>
-        {course.split('–')[0].split('—')[0].trim().split(' ').slice(0, 2).join(' ')}
-      </td>
-      <td className="p-3">
+      <td className="p-3 font-medium">
         {editing === 'title' ? (
           <input
             autoFocus
             defaultValue={item.title}
             onBlur={(e) => { onEdit('title', e.target.value); setEditing(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { onEdit('title', (e.target as HTMLInputElement).value); setEditing(null); } }}
-            className="w-full p-1 border rounded text-sm"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { onEdit('title', (e.target as HTMLInputElement).value); setEditing(null); }
+              if (e.key === 'Escape') setEditing(null);
+            }}
+            className="w-full p-1 border rounded text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Edit title"
           />
         ) : (
-          <span
-            className="cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded"
+          <button
+            className="text-left w-full cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded transition-colors"
             onClick={() => setEditing('title')}
             title="Click to edit"
+            aria-label={`Title: ${item.title}. Click to edit.`}
           >
             {item.title}
-          </span>
+          </button>
         )}
       </td>
       <td className="p-3">
@@ -359,20 +468,22 @@ function ResultRow({ item, course, index, selected, onToggleSelect, onDelete, on
             defaultValue={item.type}
             onChange={(e) => { onEdit('type', e.target.value); setEditing(null); }}
             onBlur={() => setEditing(null)}
-            className="p-1 border rounded text-sm"
+            className="p-1 border rounded text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Edit type"
           >
-            {typeOptions.map((t) => (
-              <option key={t} value={t}>{t}</option>
+            {TYPE_OPTIONS.map((t) => (
+              <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
             ))}
           </select>
         ) : (
-          <span
-            className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium cursor-pointer ${badgeColor[item.type] || badgeColor.other}`}
+          <button
+            className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium cursor-pointer hover:opacity-80 transition-opacity ${BADGE_COLORS[item.type] || BADGE_COLORS.other}`}
             onClick={() => setEditing('type')}
             title="Click to change type"
+            aria-label={`Type: ${item.type}. Click to change.`}
           >
             {item.type}
-          </span>
+          </button>
         )}
       </td>
       <td className="p-3 whitespace-nowrap">
@@ -382,54 +493,60 @@ function ResultRow({ item, course, index, selected, onToggleSelect, onDelete, on
             type="date"
             defaultValue={item.dueDate !== 'unknown' ? item.dueDate : ''}
             onBlur={(e) => { onEdit('dueDate', e.target.value || 'unknown'); setEditing(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { onEdit('dueDate', (e.target as HTMLInputElement).value || 'unknown'); setEditing(null); } }}
-            className="p-1 border rounded text-sm"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { onEdit('dueDate', (e.target as HTMLInputElement).value || 'unknown'); setEditing(null); }
+              if (e.key === 'Escape') setEditing(null);
+            }}
+            className="p-1 border rounded text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Edit due date"
           />
         ) : (
-          <span
-            className="cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded"
+          <button
+            className="cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded transition-colors"
             onClick={() => setEditing('dueDate')}
             title="Click to edit date"
+            aria-label={`Due date: ${item.dueDate}. Click to edit.`}
           >
-            {item.dueDate === 'unknown' ? (
-              <span className="text-gray-400 italic">Unknown</span>
+            {formatDate(item.dueDate) ? (
+              formatDate(item.dueDate)
             ) : (
-              new Date(item.dueDate + 'T00:00:00').toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-              })
+              <span className="text-gray-400 italic">Unknown</span>
             )}
-          </span>
+          </button>
         )}
       </td>
-      <td className="p-3 text-gray-600 max-w-[200px]">
+      <td className="p-3 text-gray-600 hidden md:table-cell">
         {editing === 'notes' ? (
           <input
             autoFocus
             defaultValue={item.notes}
             onBlur={(e) => { onEdit('notes', e.target.value); setEditing(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { onEdit('notes', (e.target as HTMLInputElement).value); setEditing(null); } }}
-            className="w-full p-1 border rounded text-sm"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { onEdit('notes', (e.target as HTMLInputElement).value); setEditing(null); }
+              if (e.key === 'Escape') setEditing(null);
+            }}
+            className="w-full p-1 border rounded text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Edit notes"
           />
         ) : (
-          <span
-            className="cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded text-xs"
+          <button
+            className="text-left w-full cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded text-sm transition-colors"
             onClick={() => setEditing('notes')}
             title="Click to edit"
+            aria-label={`Notes: ${item.notes || 'none'}. Click to edit.`}
           >
             {item.notes || <span className="text-gray-300">—</span>}
-          </span>
+          </button>
         )}
       </td>
       <td className="p-3">
         <button
           onClick={onDelete}
-          className="text-gray-400 hover:text-red-500 transition-colors"
+          className="text-gray-400 hover:text-red-500 transition-colors p-1 rounded hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500"
           title="Delete row"
-          aria-label={`Delete ${item.title}`}
+          aria-label={`Delete "${item.title}"`}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
           </svg>
         </button>
