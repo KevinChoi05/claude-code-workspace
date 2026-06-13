@@ -1,10 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parsePdf } from '@/lib/pdf';
 import { extractDeadlines } from '@/lib/extract';
+import { checkRateLimit, getClientIp, PDF_RATE_LIMIT } from '@/lib/rate-limit';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 export async function POST(request: NextRequest) {
+  // Rate limiting
+  const clientIp = getClientIp(request.headers);
+  const rateLimit = checkRateLimit(`pdf:${clientIp}`, PDF_RATE_LIMIT);
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a minute and try again.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(Math.ceil(rateLimit.resetMs / 1000)),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(Math.ceil((Date.now() + rateLimit.resetMs) / 1000)),
+        },
+      }
+    );
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
@@ -32,6 +51,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Validate minimum file size (PDFs should be at least a few hundred bytes)
+    if (file.size < 100) {
+      return NextResponse.json(
+        { error: 'File too small to be a valid PDF.' },
+        { status: 400 }
+      );
+    }
+
     // Read file into buffer
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
@@ -49,7 +76,11 @@ export async function POST(request: NextRequest) {
     // Extract deadlines from PDF text
     const result = await extractDeadlines(pdfResult.text);
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, {
+      headers: {
+        'X-RateLimit-Remaining': String(rateLimit.remaining),
+      },
+    });
   } catch (error) {
     console.error('Extract PDF API error:', error);
     return NextResponse.json(
