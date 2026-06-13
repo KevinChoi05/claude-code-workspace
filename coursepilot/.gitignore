@@ -38,6 +38,11 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Local database
+*.db
+*.db-journal
+*.db-wal
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
