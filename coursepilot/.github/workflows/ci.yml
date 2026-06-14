@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [20]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          cache-dependency-path: coursepilot/package-lock.json
+
+      - name: Install dependencies
+        working-directory: coursepilot
+        run: npm ci
+
+      - name: Run tests
+        working-directory: coursepilot
+        run: npm test
+
+      - name: Build
+        working-directory: coursepilot
+        run: npm run build
+        env:
+          AUTH_SECRET: ci-test-secret-not-for-production
+
+      - name: Verify build output
+        working-directory: coursepilot
+        run: |
+          test -d .next
+          echo "✓ Build output exists"
